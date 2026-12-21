@@ -143,6 +143,16 @@ function godownStillSending(store: Store, godownId: string): boolean {
   );
 }
 
+function countPending(store: Store): number {
+  let total = 0;
+  for (const items of Object.values(store)) {
+    for (const item of items) {
+      if (item.status === "pending" || item.status === "uploading") total++;
+    }
+  }
+  return total;
+}
+
 export function stockInCounts(items: StockInQueueItem[]): StockInQueueCounts {
   const active = items.filter((item) => item.status !== "failed");
   return {
@@ -343,9 +353,16 @@ export function useStockInQueue() {
           while (flushingRef.current) {
             await sleep(50);
           }
+          if (!pickBatch(storeRef.current, true)) {
+            break;
+          }
+          const before = countPending(storeRef.current);
           await flush(true);
           while (flushingRef.current) {
             await sleep(50);
+          }
+          if (countPending(storeRef.current) >= before) {
+            break;
           }
         }
         if (!godownStillSending(storeRef.current, godown)) {
