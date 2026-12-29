@@ -99,6 +99,15 @@ export default function StockOutSlipsPage() {
   const [removing, setRemoving] = useState(false);
   const [slipDialogOpen, setSlipDialogOpen] = useState(false);
   const [useSlipDialog, setUseSlipDialog] = useState(false);
+  const [rushOnly, setRushOnly] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("filter") === "rush") {
+      setRushOnly(true);
+    }
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 1023px)");
@@ -139,6 +148,29 @@ export default function StockOutSlipsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const isRushSlip = useCallback(
+    (slip: StockOutSlipWithDetails) =>
+      (slip.bill_no ?? "").trim().toUpperCase().startsWith("RUSH-"),
+    []
+  );
+
+  const visibleTodaySlips = useMemo(
+    () => (rushOnly ? todaySlips.filter(isRushSlip) : todaySlips),
+    [todaySlips, rushOnly, isRushSlip]
+  );
+
+  const visibleRecentSlips = useMemo(
+    () => (rushOnly ? recentSlips.filter(isRushSlip) : recentSlips),
+    [recentSlips, rushOnly, isRushSlip]
+  );
+
+  const rushCount = useMemo(
+    () =>
+      todaySlips.filter(isRushSlip).length +
+      recentSlips.filter(isRushSlip).length,
+    [todaySlips, recentSlips, isRushSlip]
+  );
 
   const slips = useMemo(
     () => [...todaySlips, ...recentSlips],
@@ -296,23 +328,49 @@ export default function StockOutSlipsPage() {
         {loading ? (
           <LoadingSpinner label="Loading slips…" />
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-            <div className="space-y-4">
-              <SlipSection
-                title="Today"
-                slips={todaySlips}
-                empty="No slips today."
-                selectedId={selectedId}
-                onSelect={handleSelectSlip}
-              />
-              <SlipSection
-                title="Last 10"
-                slips={recentSlips}
-                empty="No earlier slips."
-                selectedId={selectedId}
-                onSelect={handleSelectSlip}
-              />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setRushOnly(false)}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  !rushOnly
+                    ? "border-accent bg-accent/15 text-accent"
+                    : "border-surface-border text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                All slips ({todaySlips.length + recentSlips.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRushOnly(true)}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  rushOnly
+                    ? "border-amber-500 bg-amber-500/15 text-amber-400"
+                    : "border-surface-border text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Rush · pending bill ({rushCount})
+              </button>
             </div>
+
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+              <div className="space-y-4">
+                <SlipSection
+                  title="Today"
+                  slips={visibleTodaySlips}
+                  empty={rushOnly ? "No pending rush slips today." : "No slips today."}
+                  selectedId={selectedId}
+                  onSelect={handleSelectSlip}
+                />
+                <SlipSection
+                  title="Last 10"
+                  slips={visibleRecentSlips}
+                  empty={rushOnly ? "No earlier pending rush slips." : "No earlier slips."}
+                  selectedId={selectedId}
+                  onSelect={handleSelectSlip}
+                />
+              </div>
 
             <div className="hidden rounded-2xl border border-surface-border bg-surface-raised p-5 lg:block">
               {!selected ? (
@@ -505,6 +563,7 @@ export default function StockOutSlipsPage() {
                 </div>
               )}
             </div>
+          </div>
           </div>
         )}
       </div>

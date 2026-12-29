@@ -23,6 +23,7 @@ export function StockOutSlipListRow({
   const [contentsOpen, setContentsOpen] = useState(false);
 
   const billNo = slip.bill_no?.trim() || "No bill no";
+  const isRush = billNo.toUpperCase().startsWith("RUSH-");
   const biller = slip.biller_name?.trim() || "No name";
   const totalBags = Math.round(slip.total_bags);
   const lines = slip.stock_out_slip_lines;
@@ -51,9 +52,16 @@ export function StockOutSlipListRow({
       }}
       className={`w-full cursor-pointer text-left ${rowClass}`}
     >
-      <p className="truncate text-sm font-semibold text-zinc-100 print:text-black">
-        {billNo}
-      </p>
+      <div className="flex items-center gap-2">
+        <p className="truncate text-sm font-semibold text-zinc-100 print:text-black">
+          {billNo}
+        </p>
+        {isRush && (
+          <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-400 print:hidden">
+            Rush
+          </span>
+        )}
+      </div>
       <p className="mt-0.5 text-xs font-normal text-zinc-500 print:text-zinc-600">
         {biller}
         <span className="text-zinc-600"> · </span>

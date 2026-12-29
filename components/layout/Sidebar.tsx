@@ -20,6 +20,7 @@ import {
   CalendarDays,
   Eye,
   X,
+  Zap,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSaleMode } from "@/contexts/SaleModeContext";
@@ -37,6 +38,7 @@ const NAV_ICONS = {
   "/scan": ScanLine,
   "/stock-in": ScanLine,
   "/stock-out": ScanLine,
+  "/rush-stock-out": Zap,
   "/stock-out-slips": ClipboardList,
   "/stock-return": RotateCcw,
   "/stock-transfer": ArrowLeftRight,

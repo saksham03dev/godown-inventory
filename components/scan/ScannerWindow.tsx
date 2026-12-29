@@ -116,7 +116,7 @@ export function ScannerWindow({
       </div>
 
       {/* Fixed aspect box — never remount the scanner element */}
-      <div className="relative aspect-[4/3] bg-black sm:aspect-video contain-layout contain-size">
+      <div className="relative aspect-[4/3] overflow-hidden bg-black sm:aspect-video">
         <div
           id={scannerElementId}
           className="h-full w-full [&_video]:h-full [&_video]:w-full [&_video]:object-cover"

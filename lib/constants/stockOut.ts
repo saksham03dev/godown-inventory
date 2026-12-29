@@ -9,6 +9,8 @@ export const STOCK_OUT_UPLOAD_BATCH_SIZE = 4;
 export const STOCK_OUT_UPLOAD_INTERVAL_MS = 2000;
 /** Open bill with zero scans is dropped after this idle period (mis-taps, wrong bill no). */
 export const STOCK_OUT_EMPTY_BILL_INACTIVITY_MS = 3 * 60 * 1000;
+/** Open bill whose scanned labels are all saved is closed after this idle period. */
+export const STOCK_OUT_SAVED_IDLE_CLOSE_MS = 2 * 60 * 60 * 1000;
 
 export const RETURN_REASONS = [
   "Customer return",

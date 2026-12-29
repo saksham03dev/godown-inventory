@@ -109,6 +109,11 @@ export const ALL_NAV_ITEMS: NavItem[] = [
     label: "Stock Out",
     permission: "scan",
   },
+  {
+    href: "/rush-stock-out",
+    label: "Rush Out",
+    permission: "scan",
+  },
   { href: "/products", label: "Products", permission: "products.view" },
   {
     href: "/view-label",
@@ -206,6 +211,7 @@ export function getNavItemsForRole(
     const order = [
       "/stock-in",
       "/stock-out",
+      "/rush-stock-out",
       "/stock-transfer",
       "/daily-reports",
       "/stock-out-slips",
@@ -222,6 +228,7 @@ export function getNavItemsForRole(
         "/labels",
         "/stock-in",
         "/stock-out",
+        "/rush-stock-out",
         "/view-label",
         "/stock-out-slips",
         "/stock-return",
@@ -253,6 +260,7 @@ const ROUTE_PERMISSIONS: Record<string, Permission> = {
   "/scan": "scan",
   "/stock-in": "scan",
   "/stock-out": "scan",
+  "/rush-stock-out": "scan",
   "/stock-out-slips": "slips.view",
   "/stock-return": "inventory.return",
   "/stock-transfer": "inventory.transfer",

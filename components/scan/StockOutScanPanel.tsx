@@ -86,6 +86,12 @@ export function StockOutScanPanel() {
   const [billPromptOpen, setBillPromptOpen] = useState(true);
   const [billOpen, setBillOpen] = useState(false);
   const [finalBill, setFinalBill] = useState(false);
+  const [confirmedSummary, setConfirmedSummary] = useState<{
+    session: StockOutSession;
+    lines: ReturnType<typeof clubStockOutByCode>;
+    totalBags: number;
+    totalBales: number;
+  } | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [cancelLoading, setCancelLoading] = useState(false);
@@ -327,6 +333,7 @@ export function StockOutScanPanel() {
     setBillPromptOpen(true);
     setBillOpen(false);
     setFinalBill(false);
+    setConfirmedSummary(null);
     setRetailUnit(null);
     setRetailApproval(null);
     setLastMessage(null);
@@ -353,6 +360,7 @@ export function StockOutScanPanel() {
 
   const finishBill = useCallback(() => {
     queue.closeActive();
+    setConfirmedSummary(null);
     setBillOpen(false);
     setFinalBill(false);
     setBillerName("");
@@ -371,11 +379,23 @@ export function StockOutScanPanel() {
     try {
       const result = await queue.finalizeActiveBill();
       if (!result.success) {
+        setConfirmedSummary(null);
         setBillOpen(false);
         setFinalBill(false);
         flashError(result.message);
         return;
       }
+      const activeSession = queueRef.current.active;
+      if (activeSession) {
+        const confirmedLines = clubStockOutByCode(activeSession.items);
+        setConfirmedSummary({
+          session: activeSession,
+          lines: confirmedLines,
+          totalBags: confirmedLines.reduce((sum, line) => sum + line.bags, 0),
+          totalBales: confirmedLines.reduce((sum, line) => sum + line.bales, 0),
+        });
+      }
+      queue.closeActive();
       setFinalBill(true);
       setBillOpen(true);
       setNotice({ type: "success", message: result.message });
@@ -520,7 +540,7 @@ export function StockOutScanPanel() {
             One bill. Switch wholesale or retail while scanning; both stay on this bill.
           </p>
         </div>
-      ) : queue.hydrated && !billPromptOpen ? (
+      ) : queue.hydrated && !billPromptOpen && !billOpen ? (
         <button
           type="button"
           onClick={() => setBillPromptOpen(true)}
@@ -696,7 +716,7 @@ export function StockOutScanPanel() {
       />
 
       <Modal
-        open={billOpen && Boolean(session)}
+        open={billOpen && Boolean(confirmedSummary ?? session)}
         onClose={() => {}}
         title="Bill confirmed"
         description="Final summary for this stock-out bill. Starting the next bill shortly."
@@ -704,12 +724,12 @@ export function StockOutScanPanel() {
         preserveNav
         dismissible={false}
       >
-        {session && (
+        {(confirmedSummary || session) && (
           <BillPreview
-            session={session}
-            lines={lines}
-            totalBags={totalBags}
-            totalBales={totalBales}
+            session={confirmedSummary?.session ?? session!}
+            lines={confirmedSummary?.lines ?? lines}
+            totalBags={confirmedSummary?.totalBags ?? totalBags}
+            totalBales={confirmedSummary?.totalBales ?? totalBales}
             sending={0}
             failedCount={0}
             finalizing={finalBill}

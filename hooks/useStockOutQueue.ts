@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   STOCK_OUT_QUEUE_STORAGE_KEY,
+  STOCK_OUT_SAVED_IDLE_CLOSE_MS,
   STOCK_OUT_STAGED_STORAGE_KEY,
   STOCK_OUT_UPLOAD_BATCH_SIZE,
   STOCK_OUT_UPLOAD_INTERVAL_MS,
@@ -13,6 +14,7 @@ import {
   confirmStockOutSlip,
 } from "@/lib/services/stockOutSlipService";
 import type { MutationResult } from "@/lib/types/database";
+import { getTodayBusinessDate } from "@/lib/utils/businessDay";
 
 export type StockOutQueueStatus = "pending" | "uploading" | "saved" | "failed";
 
@@ -38,6 +40,7 @@ export interface StockOutSession {
   /** Channel sent to the warehouse. Frozen on the first upload so a later mode switch stays on this bill. */
   uploadChannel: StockOutSaleMode | null;
   openedAt: string;
+  lastActivityAt: string;
   closed: boolean;
   items: StockOutQueueItem[];
 }
@@ -96,6 +99,10 @@ function normalizeSession(value: unknown): StockOutSession | null {
   const items = Array.isArray(row.items)
     ? row.items.map(normalizeItem).filter((item): item is StockOutQueueItem => Boolean(item))
     : [];
+  const openedAt =
+    typeof row.openedAt === "string" && row.openedAt ? row.openedAt : new Date().toISOString();
+  const lastActivityAt =
+    typeof row.lastActivityAt === "string" && row.lastActivityAt ? row.lastActivityAt : openedAt;
   return {
     id: typeof row.id === "string" && row.id ? row.id : newId("stock-out"),
     saleMode: row.saleMode === "retail" ? "retail" : "wholesale",
@@ -103,7 +110,8 @@ function normalizeSession(value: unknown): StockOutSession | null {
     billNo: typeof row.billNo === "string" ? row.billNo : "",
     slipId: typeof row.slipId === "string" && row.slipId ? row.slipId : null,
     uploadChannel: row.uploadChannel === "retail" || row.uploadChannel === "wholesale" ? row.uploadChannel : null,
-    openedAt: typeof row.openedAt === "string" && row.openedAt ? row.openedAt : new Date().toISOString(),
+    openedAt,
+    lastActivityAt,
     closed: Boolean(row.closed),
     items,
   };
@@ -123,6 +131,7 @@ function readLegacySession(): StockOutSession | null {
       ? parsed.items.map(normalizeItem).filter((item): item is StockOutQueueItem => Boolean(item))
       : [];
     if (!items.length) return null;
+    const nowIso = new Date().toISOString();
     return {
       id: newId("stock-out"),
       saleMode: parsed.mode === "retail" ? "retail" : "wholesale",
@@ -130,7 +139,8 @@ function readLegacySession(): StockOutSession | null {
       billNo: "",
       slipId: parsed.slipId ? String(parsed.slipId) : null,
       uploadChannel: null,
-      openedAt: new Date().toISOString(),
+      openedAt: nowIso,
+      lastActivityAt: nowIso,
       closed: false,
       items,
     };
@@ -164,12 +174,35 @@ function unfinished(session: StockOutSession): StockOutQueueItem[] {
   return session.items.filter((item) => item.status !== "saved");
 }
 
+function isSessionStale(session: StockOutSession, now = new Date()): boolean {
+  if (session.closed) return false;
+  const openedAt = new Date(session.openedAt);
+  if (
+    !Number.isNaN(openedAt.getTime()) &&
+    getTodayBusinessDate(openedAt) !== getTodayBusinessDate(now)
+  ) {
+    return true;
+  }
+  if (session.items.length === 0 || unfinished(session).length > 0) {
+    return false;
+  }
+  const lastMs = Date.parse(session.lastActivityAt || session.openedAt);
+  return (
+    Number.isFinite(lastMs) &&
+    now.getTime() - lastMs >= STOCK_OUT_SAVED_IDLE_CLOSE_MS
+  );
+}
+
 function pruneStore(store: Store): Store {
+  const now = new Date();
   return {
     sessions: store.sessions.flatMap((session) => {
-      if (!session.closed) return [session];
-      const items = unfinished(session);
-      return items.length ? [{ ...session, items }] : [];
+      const normalized = isSessionStale(session, now)
+        ? { ...session, closed: true }
+        : session;
+      if (!normalized.closed) return [normalized];
+      const items = unfinished(normalized);
+      return items.length ? [{ ...normalized, items }] : [];
     }),
   };
 }
@@ -266,8 +299,9 @@ function applyUploadResult(
 ): StockOutSession {
   const saved = new Set(result.processedBarcodes ?? []);
   const retry = !result.success && isRetryable(result.message);
-    return {
+  return {
     ...session,
+    lastActivityAt: new Date().toISOString(),
     slipId: result.slipId ?? session.slipId,
     uploadChannel: session.uploadChannel ?? (result.slipId ? batch.saleMode : null),
     items: session.items.map((item) => {
@@ -421,9 +455,22 @@ export function useStockOutQueue() {
   }, [flush]);
 
   useEffect(() => {
+    const pruneStaleIfNeeded = () => {
+      if (!hydratedRef.current || flushingRef.current) return;
+      if (storeRef.current.sessions.some((session) => isSessionStale(session))) {
+        commit(storeRef.current);
+      }
+    };
+
     const timer = window.setInterval(() => {
+      pruneStaleIfNeeded();
       void flush(true);
     }, STOCK_OUT_UPLOAD_INTERVAL_MS);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      pruneStaleIfNeeded();
+    };
 
     const sendCurrentBatch = () => {
       if (flushingRef.current) return;
@@ -463,9 +510,13 @@ export function useStockOutQueue() {
     };
 
     window.addEventListener("pagehide", sendCurrentBatch);
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("pagehide", sendCurrentBatch);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [commit, flush]);
 
@@ -486,6 +537,7 @@ export function useStockOutQueue() {
       const billerName = input.billerName.trim();
       const billNo = input.billNo.trim();
       if (!billNo) return false;
+      const nowIso = new Date().toISOString();
       const open = storeRef.current.sessions.find((session) => !session.closed);
       if (open) {
         commit(
@@ -494,6 +546,7 @@ export function useStockOutQueue() {
             billerName,
             billNo,
             saleMode: input.saleMode,
+            lastActivityAt: nowIso,
           })
         );
       } else {
@@ -507,7 +560,8 @@ export function useStockOutQueue() {
               billNo,
               slipId: null,
               uploadChannel: null,
-              openedAt: new Date().toISOString(),
+              openedAt: nowIso,
+              lastActivityAt: nowIso,
               closed: false,
               items: [],
             },
@@ -529,6 +583,7 @@ export function useStockOutQueue() {
       commit(
         replaceSession(storeRef.current, open.id, {
           ...open,
+          lastActivityAt: new Date().toISOString(),
           items: [
             ...open.items,
             { ...item, barcode, status: "pending", uploadId: null, error: null },
@@ -547,7 +602,13 @@ export function useStockOutQueue() {
     (saleMode: StockOutSaleMode) => {
       const open = storeRef.current.sessions.find((session) => !session.closed);
       if (!open || open.saleMode === saleMode) return;
-      commit(replaceSession(storeRef.current, open.id, { ...open, saleMode }));
+      commit(
+        replaceSession(storeRef.current, open.id, {
+          ...open,
+          saleMode,
+          lastActivityAt: new Date().toISOString(),
+        })
+      );
     },
     [commit]
   );

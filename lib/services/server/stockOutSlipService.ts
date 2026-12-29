@@ -221,6 +221,7 @@ export async function confirmStockOutSlipServer(input: {
   createdByLabel: string;
   existingSlipId?: string | null;
   submissionId: string;
+  allowPriorDay?: boolean;
 }): Promise<MutationResult<StockOutSlipWithDetails>> {
   if (input.saleChannel !== "WHOLESALE" && input.saleChannel !== "RETAIL") {
     return { success: false, message: "Invalid sale channel." };
@@ -271,6 +272,7 @@ export async function confirmStockOutSlipServer(input: {
       barcode: item.barcode,
       bagsQty: item.bagsQty,
     })),
+    p_allow_prior_day: Boolean(input.allowPriorDay),
   });
 
   if (error) return { success: false, message: error.message };
@@ -917,5 +919,6 @@ async function addSlipItems(
     createdByLabel: actor.label,
     existingSlipId: slipId,
     submissionId: crypto.randomUUID(),
+    allowPriorDay: true,
   });
 }

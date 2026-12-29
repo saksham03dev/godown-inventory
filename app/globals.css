@@ -30,13 +30,14 @@ body {
 }
 
 /* html5-qrcode overrides — keep feed stable on mobile reflows */
-#barcode-scanner-region {
+[id^="barcode-scanner-"] {
+  height: 100%;
   min-height: 100%;
   overflow: hidden;
   position: relative;
 }
 
-#barcode-scanner-region video {
+[id^="barcode-scanner-"] video {
   width: 100% !important;
   height: 100% !important;
   object-fit: cover;
@@ -44,11 +45,11 @@ body {
   transform: translateZ(0);
 }
 
-#barcode-scanner-region img {
+[id^="barcode-scanner-"] img {
   display: none !important;
 }
 
-#barcode-scanner-region > div {
+[id^="barcode-scanner-"] > div {
   border: none !important;
   box-shadow: none !important;
 }
