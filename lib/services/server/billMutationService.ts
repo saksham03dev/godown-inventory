@@ -38,7 +38,8 @@ function calcTotals(
 }
 
 export async function createBillServer(
-  input: BillInput = { customer_name: "Walk-in Customer" }
+  input: BillInput = { customer_name: "Walk-in Customer" },
+  options?: { isDemo?: boolean }
 ): Promise<MutationResult<Bill>> {
   try {
     const { data, error } = await db()
@@ -53,6 +54,7 @@ export async function createBillServer(
         discount: input.discount ?? 0,
         labour_cost: Math.max(0, input.labour_cost ?? 0),
         transportation_cost: Math.max(0, input.transportation_cost ?? 0),
+        is_demo: Boolean(options?.isDemo),
       })
       .select()
       .single();

@@ -12,7 +12,9 @@ export async function PATCH(
   try {
     const { id } = await context.params;
     const body = await request.json();
-    const result = await updateStockBatchServer(id, body);
+    const result = await updateStockBatchServer(id, body, {
+      isDeveloper: auth.session.is_developer,
+    });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err) {
     console.error("Update batch error:", err);

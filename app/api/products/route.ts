@@ -8,7 +8,9 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const result = await createProductServer(body);
+    const result = await createProductServer(body, {
+      isDemo: auth.session.is_developer,
+    });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err) {
     console.error("Create product error:", err);

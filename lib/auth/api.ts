@@ -9,6 +9,7 @@ export interface SessionPayload {
   username: string;
   full_name: string;
   role: UserRole;
+  is_developer: boolean;
 }
 
 export async function getSessionFromCookies(): Promise<SessionPayload | null> {
@@ -23,7 +24,7 @@ export async function getSessionFromCookies(): Promise<SessionPayload | null> {
     const admin = createServiceClient({ requireServiceRole: true });
     const { data: profile, error } = await admin
       .from("profiles")
-      .select("id, username, full_name, role, is_active")
+      .select("id, username, full_name, role, is_active, is_developer")
       .eq("id", user.id)
       .maybeSingle();
 
@@ -36,6 +37,7 @@ export async function getSessionFromCookies(): Promise<SessionPayload | null> {
       username: profile.username,
       full_name: profile.full_name,
       role: profile.role as UserRole,
+      is_developer: Boolean(profile.is_developer),
     };
   } catch {
     return null;

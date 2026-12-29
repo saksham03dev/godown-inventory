@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const admin = createServiceClient({ requireServiceRole: true });
     const { data: profile, error: profileError } = await admin
       .from("profiles")
-      .select("id, username, full_name, role, is_active")
+      .select("id, username, full_name, role, is_active, is_developer")
       .eq("username", username)
       .maybeSingle();
 
@@ -75,6 +75,7 @@ export async function POST(request: Request) {
         username: profile.username,
         full_name: profile.full_name,
         role,
+        is_developer: Boolean(profile.is_developer),
       },
       redirectTo: getDefaultRouteForRole(role),
     });

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/api";
+import { createServiceClient } from "@/lib/supabase/service";
+import { assertUnitDemoMatchByBarcode } from "@/lib/services/server/demoIsolation";
 import { confirmStockInBatchServer } from "@/lib/services/server/stockInBatchService";
 
 export async function POST(request: Request) {
@@ -11,6 +13,20 @@ export async function POST(request: Request) {
     const items = Array.isArray(body.items) ? body.items : [];
     const handledBy =
       auth.session.username || auth.session.full_name || auth.session.sub;
+
+    const supabase = createServiceClient({ requireServiceRole: true });
+    for (const item of items) {
+      const code = String((item as { barcode?: string })?.barcode ?? "").trim();
+      if (!code) continue;
+      const demoErr = await assertUnitDemoMatchByBarcode(
+        supabase,
+        code,
+        auth.session.is_developer
+      );
+      if (demoErr) {
+        return NextResponse.json({ success: false, message: demoErr }, { status: 403 });
+      }
+    }
 
     const result = await confirmStockInBatchServer({
       uploadId: String(body.uploadId ?? ""),

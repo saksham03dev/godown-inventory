@@ -18,7 +18,9 @@ export async function GET(request: Request) {
       );
     }
 
-    const report = await fetchDailyReportServer(date);
+    const report = await fetchDailyReportServer(date, {
+      isDemo: auth.session.is_developer,
+    });
     return NextResponse.json({ success: true, message: "OK", data: report });
   } catch (err) {
     console.error("Daily report API error:", err);

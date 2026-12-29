@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/api";
+import { createServiceClient } from "@/lib/supabase/service";
+import { assertUnitDemoMatchByBarcode } from "@/lib/services/server/demoIsolation";
 import { processUnitStockTransactionServer } from "@/lib/services/server/stockMutationService";
 import type { TransactionType } from "@/lib/types/database";
 
@@ -38,6 +40,17 @@ export async function POST(request: Request) {
         { success: false, message: "Quantity must be between 1 and 1000 bags." },
         { status: 400 }
       );
+    }
+
+    if (barcodeId) {
+      const demoErr = await assertUnitDemoMatchByBarcode(
+        createServiceClient({ requireServiceRole: true }),
+        barcodeId,
+        auth.session.is_developer
+      );
+      if (demoErr) {
+        return NextResponse.json({ success: false, message: demoErr }, { status: 403 });
+      }
     }
 
     const result = await processUnitStockTransactionServer({

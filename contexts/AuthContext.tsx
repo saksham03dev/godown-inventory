@@ -16,11 +16,13 @@ export interface UserProfile {
   username: string;
   full_name: string;
   role: UserRole;
+  is_developer?: boolean;
 }
 
 interface AuthContextValue {
   profile: UserProfile | null;
   role: UserRole | null;
+  isDeveloper: boolean;
   loading: boolean;
   signIn: (
     username: string,
@@ -96,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       profile,
       role: profile?.role ?? null,
+      isDeveloper: Boolean(profile?.is_developer),
       loading,
       signIn,
       signOut,

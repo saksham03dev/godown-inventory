@@ -13,6 +13,7 @@ export async function GET() {
       username: session.username,
       full_name: session.full_name,
       role: session.role,
+      is_developer: session.is_developer,
     },
   });
 }

@@ -16,7 +16,10 @@ export async function PATCH(
     const { id } = await context.params;
     const body = await request.json();
     const { options, ...input } = body;
-    const result = await updateProductServer(id, input, options);
+    const result = await updateProductServer(id, input, {
+      ...options,
+      isDeveloper: auth.session.is_developer,
+    });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err) {
     console.error("Update product error:", err);
@@ -39,7 +42,9 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    const result = await deleteProductServer(id);
+    const result = await deleteProductServer(id, {
+      isDeveloper: auth.session.is_developer,
+    });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err) {
     console.error("Delete product error:", err);

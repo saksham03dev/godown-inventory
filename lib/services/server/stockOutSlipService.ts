@@ -371,11 +371,13 @@ const SLIP_SELECT = `
 async function fetchSlipsInRange(
   supabase: ReturnType<typeof createServiceClient>,
   startIso: string,
-  endIso: string
+  endIso: string,
+  isDemo: boolean
 ): Promise<StockOutSlipWithDetails[]> {
   const { data, error } = await supabase
     .from("stock_out_slips")
     .select(SLIP_SELECT)
+    .eq("is_demo", isDemo)
     .gte("confirmed_at", startIso)
     .lt("confirmed_at", endIso)
     .order("confirmed_at", { ascending: false })
@@ -390,14 +392,18 @@ export type StockOutSlipList = {
 };
 
 /** Every slip from the current business day, then the 10 newest slips from earlier days. */
-export async function fetchStockOutSlipsServer(): Promise<StockOutSlipList> {
+export async function fetchStockOutSlipsServer(options?: {
+  isDemo?: boolean;
+}): Promise<StockOutSlipList> {
+  const isDemo = Boolean(options?.isDemo);
   const supabase = createServiceClient({ requireServiceRole: true });
   const { startIso, endIso } = businessDayUtcRange(getTodayBusinessDate());
-  const today = await fetchSlipsInRange(supabase, startIso, endIso);
+  const today = await fetchSlipsInRange(supabase, startIso, endIso, isDemo);
 
   const { data, error } = await supabase
     .from("stock_out_slips")
     .select(SLIP_SELECT)
+    .eq("is_demo", isDemo)
     .lt("confirmed_at", startIso)
     .order("confirmed_at", { ascending: false })
     .limit(10);
@@ -410,10 +416,11 @@ export async function fetchStockOutSlipsServer(): Promise<StockOutSlipList> {
 }
 
 export async function fetchStockOutSlipByIdServer(
-  id: string
+  id: string,
+  options?: { isDemo?: boolean }
 ): Promise<StockOutSlipWithDetails | null> {
   const supabase = createServiceClient({ requireServiceRole: true });
-  const { data, error } = await supabase
+  let query = supabase
     .from("stock_out_slips")
     .select(
       `
@@ -425,8 +432,11 @@ export async function fetchStockOutSlipByIdServer(
       stock_out_slip_units ( * )
     `
     )
-    .eq("id", id)
-    .maybeSingle();
+    .eq("id", id);
+  if (options?.isDemo !== undefined) {
+    query = query.eq("is_demo", options.isDemo);
+  }
+  const { data, error } = await query.maybeSingle();
 
   if (error) throw new Error(error.message);
   if (!data) return null;

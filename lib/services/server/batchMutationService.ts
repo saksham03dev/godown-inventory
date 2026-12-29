@@ -1,5 +1,9 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import {
+  assertBatchDemoMatch,
+  assertProductDemoMatch,
+} from "@/lib/services/server/demoIsolation";
+import {
   generateBatchCode,
   generateUnitBarcode,
 } from "@/lib/utils/barcode";
@@ -19,7 +23,8 @@ function db() {
 
 export async function createStockBatchServer(
   input: CreateBatchInput,
-  createdBy: string
+  createdBy: string,
+  options?: { isDeveloper?: boolean }
 ): Promise<MutationResult<StockBatchWithUnits>> {
   try {
     const source_name = input.source_name?.trim() || null;
@@ -35,6 +40,14 @@ export async function createStockBatchServer(
     }
 
     const supabase = db();
+    if (options?.isDeveloper !== undefined) {
+      const demoErr = await assertProductDemoMatch(
+        supabase,
+        input.product_id,
+        options.isDeveloper
+      );
+      if (demoErr) return { success: false, message: demoErr };
+    }
     const batch_code = generateBatchCode();
 
     const { data: batch, error: batchError } = await supabase
@@ -94,13 +107,19 @@ export async function createStockBatchServer(
 
 export async function updateStockBatchServer(
   batchId: string,
-  input: UpdateBatchInput
+  input: UpdateBatchInput,
+  options?: { isDeveloper?: boolean }
 ): Promise<MutationResult<StockBatch>> {
   try {
+    const supabase = db();
+    if (options?.isDeveloper !== undefined) {
+      const demoErr = await assertBatchDemoMatch(supabase, batchId, options.isDeveloper);
+      if (demoErr) return { success: false, message: demoErr };
+    }
     const source_name = input.source_name?.trim() || null;
     const purchase_no = input.purchase_no?.trim() ?? null;
 
-    const { data, error } = await db()
+    const { data, error } = await supabase
       .from("stock_batches")
       .update({
         source_name,

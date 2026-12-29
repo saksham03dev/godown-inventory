@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/api";
+import { createServiceClient } from "@/lib/supabase/service";
+import { assertSlipDemoMatch } from "@/lib/services/server/demoIsolation";
 import { cancelStockOutSlipServer } from "@/lib/services/server/stockOutSlipService";
 
 export async function POST(request: Request) {
@@ -14,6 +16,15 @@ export async function POST(request: Request) {
         { success: false, message: "Slip id is required." },
         { status: 400 }
       );
+    }
+
+    const demoErr = await assertSlipDemoMatch(
+      createServiceClient({ requireServiceRole: true }),
+      slipId,
+      auth.session.is_developer
+    );
+    if (demoErr) {
+      return NextResponse.json({ success: false, message: demoErr }, { status: 403 });
     }
 
     const result = await cancelStockOutSlipServer(slipId);

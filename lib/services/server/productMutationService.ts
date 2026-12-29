@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/service";
+import { assertProductDemoMatch } from "@/lib/services/server/demoIsolation";
 import {
   generateBarcodeFromProductCode,
   normalizeProductCode,
@@ -24,7 +25,8 @@ function db() {
 }
 
 export async function createProductServer(
-  input: ProductInput
+  input: ProductInput,
+  options?: { isDemo?: boolean }
 ): Promise<MutationResult<Product>> {
   try {
     const name = input.name.trim();
@@ -53,6 +55,7 @@ export async function createProductServer(
         special_note: input.special_note?.trim() || null,
         category: input.category?.trim() || null,
         retail_selling_price,
+        is_demo: Boolean(options?.isDemo),
       })
       .select()
       .single();
@@ -83,9 +86,13 @@ export async function createProductServer(
 export async function updateProductServer(
   id: string,
   input: ProductInput,
-  options?: { preservePrice?: boolean; existingPrice?: number }
+  options?: { preservePrice?: boolean; existingPrice?: number; isDeveloper?: boolean }
 ): Promise<MutationResult<Product>> {
   try {
+    if (options?.isDeveloper !== undefined) {
+      const demoErr = await assertProductDemoMatch(db(), id, options.isDeveloper);
+      if (demoErr) return { success: false, message: demoErr };
+    }
     const name = input.name.trim();
     const product_code = normalizeProductCode(input.product_code);
 
@@ -141,9 +148,16 @@ export async function updateProductServer(
   }
 }
 
-export async function deleteProductServer(id: string): Promise<MutationResult> {
+export async function deleteProductServer(
+  id: string,
+  options?: { isDeveloper?: boolean }
+): Promise<MutationResult> {
   try {
     const supabase = db();
+    if (options?.isDeveloper !== undefined) {
+      const demoErr = await assertProductDemoMatch(supabase, id, options.isDeveloper);
+      if (demoErr) return { success: false, message: demoErr };
+    }
     const { data: product, error: fetchError } = await supabase
       .from("products")
       .select("name")

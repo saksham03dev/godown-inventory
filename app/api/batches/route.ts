@@ -10,7 +10,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const createdBy =
       auth.session.username || auth.session.full_name || auth.session.sub;
-    const result = await createStockBatchServer(body, createdBy);
+    const result = await createStockBatchServer(body, createdBy, {
+      isDeveloper: auth.session.is_developer,
+    });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   } catch (err) {
     console.error("Create batch error:", err);

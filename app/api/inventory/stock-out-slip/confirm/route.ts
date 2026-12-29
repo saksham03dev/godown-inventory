@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/api";
+import { createServiceClient } from "@/lib/supabase/service";
+import {
+  assertSlipDemoMatch,
+  assertUnitDemoMatchByBarcode,
+} from "@/lib/services/server/demoIsolation";
 import { confirmStockOutSlipServer } from "@/lib/services/server/stockOutSlipService";
 import type { StockOutSlipChannel, StockOutSlipConfirmItem } from "@/lib/types/database";
 
@@ -20,6 +25,29 @@ export async function POST(request: Request) {
 
     const createdByLabel =
       auth.session.username || auth.session.full_name || auth.session.sub;
+
+    const supabase = createServiceClient({ requireServiceRole: true });
+    if (body.existingSlipId) {
+      const slipErr = await assertSlipDemoMatch(
+        supabase,
+        String(body.existingSlipId),
+        auth.session.is_developer
+      );
+      if (slipErr) {
+        return NextResponse.json({ success: false, message: slipErr }, { status: 403 });
+      }
+    }
+    for (const item of items) {
+      if (!item.barcode) continue;
+      const unitErr = await assertUnitDemoMatchByBarcode(
+        supabase,
+        item.barcode,
+        auth.session.is_developer
+      );
+      if (unitErr) {
+        return NextResponse.json({ success: false, message: unitErr }, { status: 403 });
+      }
+    }
 
     const result = await confirmStockOutSlipServer({
       billerName: body.billerName ?? null,

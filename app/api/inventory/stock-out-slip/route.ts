@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/api";
+import { createServiceClient } from "@/lib/supabase/service";
+import { assertSlipDemoMatch } from "@/lib/services/server/demoIsolation";
 import {
   fetchStockOutSlipByIdServer,
   fetchStockOutSlipsServer,
@@ -14,7 +16,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     if (id) {
-      const slip = await fetchStockOutSlipByIdServer(id);
+      const slip = await fetchStockOutSlipByIdServer(id, {
+        isDemo: auth.session.is_developer,
+      });
       if (!slip) {
         return NextResponse.json(
           { success: false, message: "Slip not found." },
@@ -24,7 +28,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: true, message: "OK", data: slip });
     }
 
-    const slips = await fetchStockOutSlipsServer();
+    const slips = await fetchStockOutSlipsServer({
+      isDemo: auth.session.is_developer,
+    });
     return NextResponse.json({ success: true, message: "OK", data: slips });
   } catch (err) {
     console.error("Stock-out slips list error:", err);
@@ -50,6 +56,15 @@ export async function PATCH(request: Request) {
         { success: false, message: "Slip id is required." },
         { status: 400 }
       );
+    }
+
+    const demoErr = await assertSlipDemoMatch(
+      createServiceClient({ requireServiceRole: true }),
+      id,
+      auth.session.is_developer
+    );
+    if (demoErr) {
+      return NextResponse.json({ success: false, message: demoErr }, { status: 403 });
     }
 
     const result = await updateStockOutSlipServer(id, {

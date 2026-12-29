@@ -59,7 +59,8 @@ function mapSlipWithDetails(row: Record<string, unknown>): StockOutSlipWithDetai
 
 async function fetchLogsInRange(
   startIso: string,
-  endIso: string
+  endIso: string,
+  isDemo: boolean
 ): Promise<InventoryLogWithRelations[]> {
   const supabase = db();
   const all: InventoryLogWithRelations[] = [];
@@ -69,6 +70,7 @@ async function fetchLogsInRange(
     const { data, error } = await supabase
       .from("inventory_logs")
       .select(LOG_SELECT)
+      .eq("is_demo", isDemo)
       .gte("timestamp", startIso)
       .lt("timestamp", endIso)
       .order("timestamp", { ascending: true })
@@ -86,7 +88,8 @@ async function fetchLogsInRange(
 
 async function fetchSlipsInRange(
   startIso: string,
-  endIso: string
+  endIso: string,
+  isDemo: boolean
 ): Promise<StockOutSlipWithDetails[]> {
   const supabase = db();
   const all: StockOutSlipWithDetails[] = [];
@@ -105,6 +108,7 @@ async function fetchSlipsInRange(
         stock_out_slip_units ( * )
       `
       )
+      .eq("is_demo", isDemo)
       .gte("confirmed_at", startIso)
       .lt("confirmed_at", endIso)
       .order("confirmed_at", { ascending: true })
@@ -181,10 +185,14 @@ function mergeLogs(
   return [...byId.values()];
 }
 
-async function fetchFinalizedBillsForDate(businessDate: string): Promise<Bill[]> {
+async function fetchFinalizedBillsForDate(
+  businessDate: string,
+  isDemo: boolean
+): Promise<Bill[]> {
   const { data, error } = await db()
     .from("bills")
     .select("*")
+    .eq("is_demo", isDemo)
     .eq("status", "FINALIZED")
     .eq("business_date", businessDate)
     .order("finalized_at", { ascending: true })
@@ -195,12 +203,14 @@ async function fetchFinalizedBillsForDate(businessDate: string): Promise<Bill[]>
 }
 
 export async function fetchDailyReportServer(
-  businessDate: string
+  businessDate: string,
+  options?: { isDemo?: boolean }
 ): Promise<DailyReport> {
   if (!isValidBusinessDate(businessDate)) {
     throw new Error("Invalid date.");
   }
 
+  const isDemo = Boolean(options?.isDemo);
   const today = getTodayBusinessDate();
   if (businessDate > today) {
     throw new Error("Cannot load a future business day.");
@@ -209,9 +219,9 @@ export async function fetchDailyReportServer(
   const { startIso, endIso } = businessDayUtcRange(businessDate);
 
   const [logs, slips, bills, godownNames] = await Promise.all([
-    fetchLogsInRange(startIso, endIso),
-    fetchSlipsInRange(startIso, endIso),
-    fetchFinalizedBillsForDate(businessDate),
+    fetchLogsInRange(startIso, endIso, isDemo),
+    fetchSlipsInRange(startIso, endIso, isDemo),
+    fetchFinalizedBillsForDate(businessDate, isDemo),
     fetchGodownNames(),
   ]);
 
