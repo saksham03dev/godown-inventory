@@ -43,26 +43,80 @@ function stopElementMediaTracks(elementId: string) {
   });
 }
 
-function getFriendlyCameraError(err: unknown): string {
+type CameraErrorKind =
+  | "permission"
+  | "busy"
+  | "not_found"
+  | "overconstrained"
+  | "unsupported"
+  | "unknown";
+
+function getErrorText(err: unknown): string {
   if (err instanceof Error) {
-    if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-      return "Camera permission denied. Allow camera access in browser settings and retry.";
-    }
-    if (err.name === "NotReadableError" || err.name === "TrackStartError") {
+    return `${err.name} ${err.message}`.trim();
+  }
+  if (typeof err === "string") {
+    return err.trim();
+  }
+  return "";
+}
+
+function classifyCameraError(err: unknown): CameraErrorKind {
+  const text = getErrorText(err);
+  if (
+    /NotAllowedError|PermissionDeniedError|Permission denied|Permission dismissed/i.test(
+      text
+    )
+  ) {
+    return "permission";
+  }
+  if (
+    /NotReadableError|TrackStartError|Could not start video source/i.test(text)
+  ) {
+    return "busy";
+  }
+  if (
+    /NotFoundError|DevicesNotFoundError|Requested device not found/i.test(
+      text
+    )
+  ) {
+    return "not_found";
+  }
+  if (/OverconstrainedError|ConstraintNotSatisfiedError/i.test(text)) {
+    return "overconstrained";
+  }
+  if (
+    /NotSupportedError|SecurityError|streaming not supported|mediaDevices|insecure context/i.test(
+      text
+    )
+  ) {
+    return "unsupported";
+  }
+  return "unknown";
+}
+
+function getFriendlyCameraError(err: unknown, isAutoResume = false): string {
+  switch (classifyCameraError(err)) {
+    case "permission":
+      return isAutoResume
+        ? "Camera paused when switching apps. Tap Retry to resume, or allow camera access in browser settings."
+        : "Camera permission denied. Allow camera access in browser settings and retry.";
+    case "busy":
       return "Camera is busy or locked by another app/tab. Close it and tap Retry.";
-    }
-    if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
+    case "not_found":
       return "No camera found on this device.";
-    }
-    if (err.name === "OverconstrainedError") {
+    case "overconstrained":
       return "Camera constraints not supported on this device. Tap Retry.";
+    case "unsupported":
+      return "Camera requires HTTPS or localhost, or is not supported in this browser.";
+    case "unknown": {
+      if (err instanceof Error && err.message.trim()) {
+        return err.message;
+      }
+      const text = getErrorText(err);
+      return text || "Unable to access camera. Check permissions.";
     }
-    return err.message;
   }
-  if (typeof err === "string" && err.trim()) {
-    return err;
-  }
-  return "Unable to access camera. Check permissions.";
 }
 
 export function useBarcodeScan({
@@ -143,169 +197,200 @@ export function useBarcodeScan({
     setIsScanning(false);
   }, [clearWatchers]);
 
-  const startScanning = useCallback(async () => {
-    if (!enabled || startingRef.current) return;
+  const startCameraSession = useCallback(
+    async (isAutoResume = false) => {
+      if (!enabled || startingRef.current) return;
 
-    resumeOnVisibleRef.current = false;
-    startingRef.current = true;
-    setCameraError(null);
-
-    try {
-      await stopScanning();
+      resumeOnVisibleRef.current = false;
       startingRef.current = true;
-      const sessionId = ++sessionIdRef.current;
-
-      // Wait a frame so the scanner DOM node is stable after layout
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve())
-      );
-
-      if (sessionIdRef.current !== sessionId) return;
-
-      const elementId = scannerElementIdRef.current;
-      const el = document.getElementById(elementId);
-      if (!el) {
-        throw new Error("Scanner view is not ready. Try again.");
-      }
-
-      const scanner = new Html5Qrcode(elementId, {
-        formatsToSupport: [
-          Html5QrcodeSupportedFormats.EAN_13,
-          Html5QrcodeSupportedFormats.EAN_8,
-          Html5QrcodeSupportedFormats.CODE_128,
-          Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.UPC_A,
-          Html5QrcodeSupportedFormats.UPC_E,
-          Html5QrcodeSupportedFormats.QR_CODE,
-        ],
-        verbose: false,
-      });
-
-      scannerRef.current = scanner;
-
-      const scanConfig = {
-        fps,
-        qrbox: { width: qrboxSize, height: qrboxSize },
-        disableFlip: false,
-      };
-
-      const onDecodeSuccess = (decodedText: string) => {
-        const now = Date.now();
-        if (
-          decodedText === lastScanRef.current &&
-          now - lastScanTimeRef.current < debounceMs
-        ) {
-          return;
-        }
-        lastScanRef.current = decodedText;
-        lastScanTimeRef.current = now;
-        onScanRef.current(decodedText);
-      };
-
-      const onDecodeFailure = () => {
-        // Frame-level decode failures are expected; ignore silently
-      };
+      setCameraError(null);
 
       try {
-        await scanner.start(
-          { facingMode: "environment" },
-          scanConfig,
-          onDecodeSuccess,
-          onDecodeFailure
-        );
-      } catch (primaryErr) {
+        if (
+          typeof window !== "undefined" &&
+          (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
+        ) {
+          throw new Error(
+            "NotSupportedError Camera requires HTTPS or localhost."
+          );
+        }
+
+        // Only await stopScanning when an active scanner exists; otherwise clean up
+        // synchronously so getUserMedia stays inside the user's tap/click gesture.
+        if (scannerRef.current) {
+          await stopScanning();
+          startingRef.current = true;
+        } else {
+          sessionIdRef.current += 1;
+          clearWatchers();
+          stopElementMediaTracks(scannerElementIdRef.current);
+        }
+
+        const sessionId = ++sessionIdRef.current;
+        const elementId = scannerElementIdRef.current;
+        let el = document.getElementById(elementId);
+        if (!el) {
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve())
+          );
+          if (sessionIdRef.current !== sessionId) return;
+          el = document.getElementById(elementId);
+        }
+        if (!el) {
+          throw new Error("Scanner view is not ready. Try again.");
+        }
+
+        const scanner = new Html5Qrcode(elementId, {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.QR_CODE,
+          ],
+          verbose: false,
+        });
+
+        scannerRef.current = scanner;
+
+        const scanConfig = {
+          fps,
+          qrbox: { width: qrboxSize, height: qrboxSize },
+          disableFlip: false,
+        };
+
+        const onDecodeSuccess = (decodedText: string) => {
+          const now = Date.now();
+          if (
+            decodedText === lastScanRef.current &&
+            now - lastScanTimeRef.current < debounceMs
+          ) {
+            return;
+          }
+          lastScanRef.current = decodedText;
+          lastScanTimeRef.current = now;
+          onScanRef.current(decodedText);
+        };
+
+        const onDecodeFailure = () => {
+          // Frame-level decode failures are expected; ignore silently
+        };
+
+        try {
+          await scanner.start(
+            { facingMode: "environment" },
+            scanConfig,
+            onDecodeSuccess,
+            onDecodeFailure
+          );
+        } catch (primaryErr) {
+          if (sessionIdRef.current !== sessionId) {
+            stopElementMediaTracks(elementId);
+            return;
+          }
+          const errKind = classifyCameraError(primaryErr);
+          if (errKind === "permission" || errKind === "unsupported") {
+            throw primaryErr;
+          }
+          // Fallback: enumerate cameras and pick a rear camera by deviceId
+          stopElementMediaTracks(elementId);
+          const cameras = await Html5Qrcode.getCameras().catch(() => []);
+          if (!cameras.length || sessionIdRef.current !== sessionId) {
+            throw primaryErr;
+          }
+          const backCamera =
+            cameras.find((cam) => /back|rear|environment/i.test(cam.label)) ??
+            cameras[cameras.length - 1];
+          await scanner.start(
+            backCamera.id,
+            scanConfig,
+            onDecodeSuccess,
+            onDecodeFailure
+          );
+        }
+
+        // If stopScanning() or unmount happened while getUserMedia was pending, clean up immediately
         if (sessionIdRef.current !== sessionId) {
+          try {
+            if (scanner.isScanning) {
+              await Promise.race([
+                scanner.stop(),
+                new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+              ]);
+            }
+            scanner.clear();
+          } catch {
+            // Ignore cleanup errors
+          }
           stopElementMediaTracks(elementId);
           return;
         }
-        // Fallback: enumerate cameras and pick a rear camera by deviceId
-        stopElementMediaTracks(elementId);
-        const cameras = await Html5Qrcode.getCameras().catch(() => []);
-        if (!cameras.length || sessionIdRef.current !== sessionId) {
-          throw primaryErr;
-        }
-        const backCamera =
-          cameras.find((cam) => /back|rear|environment/i.test(cam.label)) ??
-          cameras[cameras.length - 1];
-        await scanner.start(
-          backCamera.id,
-          scanConfig,
-          onDecodeSuccess,
-          onDecodeFailure
-        );
-      }
 
-      // If stopScanning() or unmount happened while getUserMedia was pending, clean up immediately
-      if (sessionIdRef.current !== sessionId) {
-        try {
-          if (scanner.isScanning) {
-            await Promise.race([
-              scanner.stop(),
-              new Promise<void>((resolve) => setTimeout(resolve, 1000)),
-            ]);
-          }
-          scanner.clear();
-        } catch {
-          // Ignore cleanup errors
-        }
-        stopElementMediaTracks(elementId);
-        return;
-      }
-
-      // Monitor the active MediaStreamTrack for OS/browser revocation or black frames
-      const videoEl = document
-        .getElementById(elementId)
-        ?.querySelector("video");
-      const stream = videoEl?.srcObject;
-      const videoTrack =
-        stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined;
-
-      if (videoTrack) {
-        const handleTrackEnded = () => {
-          if (sessionIdRef.current !== sessionId) return;
-          void stopScanning().then(() => {
-            setCameraError("Camera stream ended. Tap Retry to restart.");
-          });
-        };
-        videoTrack.addEventListener("ended", handleTrackEnded);
-        trackCleanupRef.current = () => {
-          videoTrack.removeEventListener("ended", handleTrackEnded);
-        };
-
-        if (videoTrack.readyState === "ended") {
-          handleTrackEnded();
-          return;
-        }
-      }
-
-      // Detect wedged/black camera HAL where videoWidth stays 0
-      blankCheckTimerRef.current = setTimeout(() => {
-        if (sessionIdRef.current !== sessionId) return;
-        const currentVideo = document
+        // Monitor the active MediaStreamTrack for OS/browser revocation or black frames
+        const videoEl = document
           .getElementById(elementId)
           ?.querySelector("video");
-        if (
-          currentVideo &&
-          (currentVideo.videoWidth === 0 || currentVideo.readyState === 0)
-        ) {
-          void stopScanning().then(() => {
-            setCameraError(
-              "Camera feed is blank. Close other apps using the camera and tap Retry."
-            );
-          });
-        }
-      }, 2000);
+        const stream = videoEl?.srcObject;
+        const videoTrack =
+          stream instanceof MediaStream
+            ? stream.getVideoTracks()[0]
+            : undefined;
 
-      setIsScanning(true);
-    } catch (err) {
-      stopElementMediaTracks(scannerElementIdRef.current);
-      setCameraError(getFriendlyCameraError(err));
-      setIsScanning(false);
-      scannerRef.current = null;
-    } finally {
-      startingRef.current = false;
-    }
-  }, [enabled, fps, qrboxSize, debounceMs, stopScanning]);
+        if (videoTrack) {
+          const handleTrackEnded = () => {
+            if (sessionIdRef.current !== sessionId) return;
+            void stopScanning().then(() => {
+              setCameraError("Camera stream ended. Tap Retry to restart.");
+            });
+          };
+          videoTrack.addEventListener("ended", handleTrackEnded);
+          trackCleanupRef.current = () => {
+            videoTrack.removeEventListener("ended", handleTrackEnded);
+          };
+
+          if (videoTrack.readyState === "ended") {
+            handleTrackEnded();
+            return;
+          }
+        }
+
+        // Detect wedged/black camera HAL where videoWidth stays 0
+        blankCheckTimerRef.current = setTimeout(() => {
+          if (sessionIdRef.current !== sessionId) return;
+          const currentVideo = document
+            .getElementById(elementId)
+            ?.querySelector("video");
+          if (
+            currentVideo &&
+            (currentVideo.videoWidth === 0 || currentVideo.readyState === 0)
+          ) {
+            void stopScanning().then(() => {
+              setCameraError(
+                "Camera feed is blank. Close other apps using the camera and tap Retry."
+              );
+            });
+          }
+        }, 2000);
+
+        setIsScanning(true);
+      } catch (err) {
+        stopElementMediaTracks(scannerElementIdRef.current);
+        setCameraError(getFriendlyCameraError(err, isAutoResume));
+        setIsScanning(false);
+        scannerRef.current = null;
+      } finally {
+        startingRef.current = false;
+      }
+    },
+    [enabled, fps, qrboxSize, debounceMs, clearWatchers, stopScanning]
+  );
+
+  const startScanning = useCallback(
+    () => startCameraSession(false),
+    [startCameraSession]
+  );
 
   // Release camera when mobile browser backgrounds the tab or locks the screen,
   // and resume automatically when the user returns.
@@ -322,7 +407,7 @@ export function useBarcodeScan({
       ) {
         resumeOnVisibleRef.current = false;
         if (enabled) {
-          void startScanning();
+          void startCameraSession(true);
         }
       }
     };
@@ -338,7 +423,7 @@ export function useBarcodeScan({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", handlePageHide);
     };
-  }, [enabled, startScanning, stopScanning]);
+  }, [enabled, startCameraSession, stopScanning]);
 
   useEffect(() => {
     return () => {

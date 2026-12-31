@@ -1,3 +1,4 @@
+import { shriramDisplayLine } from "@/lib/constants/shriramLines";
 import type { GodownStockItem, GodownStockNameGroup } from "@/lib/types/database";
 
 /** Normalize product name for grouping (trim, collapse spaces, case-insensitive). */
@@ -35,12 +36,15 @@ export function groupGodownStockByName(
   const map = new Map<string, GodownStockNameGroup>();
 
   for (const item of items) {
-    const key = normalizeProductNameKey(item.product_name);
+    const nameKey = normalizeProductNameKey(item.product_name);
+    const line = shriramDisplayLine(nameKey, item.product_code);
+    const key = line?.key ?? nameKey;
+    const label = line?.label ?? item.product_name.trim();
     let group = map.get(key);
     if (!group) {
       group = {
         key,
-        product_name: item.product_name.trim(),
+        product_name: label,
         quantity: 0,
         open_bales: 0,
         variants: [],

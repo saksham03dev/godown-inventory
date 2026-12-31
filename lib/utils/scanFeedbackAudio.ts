@@ -135,6 +135,32 @@ export function playScanReject(): void {
   tone(ctx, 175, t + 0.18, 0.2);
 }
 
+/** Plays a distinct "Confirm" voice + upward chime when an entire bill is finalized. */
+export function playBillConfirm(): void {
+  if (typeof window === "undefined" || !isScanSoundEnabled()) return;
+
+  const ctx = getAudioCtx();
+  if (ctx) {
+    void ctx.resume();
+    const t = ctx.currentTime;
+    tone(ctx, 523.25, t, 0.1);
+    tone(ctx, 659.25, t + 0.11, 0.1);
+    tone(ctx, 783.99, t + 0.22, 0.18);
+  }
+
+  try {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance("Confirm");
+      utterance.lang = "en-US";
+      utterance.rate = 1.0;
+      window.speechSynthesis.speak(utterance);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 if (typeof window !== "undefined") {
   const prime = () => unlockScanFeedback();
   window.addEventListener("pointerdown", prime, { once: true, capture: true });

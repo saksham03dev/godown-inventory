@@ -9,7 +9,6 @@ import {
 } from "@/components/scan/RetailCutDialog";
 import { ScannerWindow } from "@/components/scan/ScannerWindow";
 import { ScanTallyPanel } from "@/components/scan/ScanTallyPanel";
-import { StockOutModeSwitch } from "@/components/scan/StockOutModeSwitch";
 import { AlertBanner } from "@/components/ui/AlertBanner";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
@@ -32,7 +31,11 @@ import {
 import { refreshSessionCookies } from "@/lib/auth/ensureSession";
 import { ACTIVITY_PING_INTERVAL_MS } from "@/lib/auth/idle-timeout";
 import { fetchStockUnitByBarcode } from "@/lib/services/batchService";
-import { playScanOkay, playScanReject } from "@/lib/utils/scanFeedbackAudio";
+import {
+  playBillConfirm,
+  playScanOkay,
+  playScanReject,
+} from "@/lib/utils/scanFeedbackAudio";
 import type { AlertState, StockUnit } from "@/lib/types/database";
 
 function readStoredMode(): StockOutSaleMode {
@@ -84,6 +87,7 @@ export function StockOutScanPanel() {
   const [billNo, setBillNo] = useState("");
   const [padTarget, setPadTarget] = useState<"biller" | "billNo">("billNo");
   const [billPromptOpen, setBillPromptOpen] = useState(true);
+  const [modePromptOpen, setModePromptOpen] = useState(false);
   const [billOpen, setBillOpen] = useState(false);
   const [finalBill, setFinalBill] = useState(false);
   const [confirmedSummary, setConfirmedSummary] = useState<{
@@ -330,6 +334,7 @@ export function StockOutScanPanel() {
     localStorage.setItem(STOCK_OUT_MODE_STORAGE_KEY, "wholesale");
     setBillerName("");
     setBillNo("");
+    setModePromptOpen(false);
     setBillPromptOpen(true);
     setBillOpen(false);
     setFinalBill(false);
@@ -340,23 +345,44 @@ export function StockOutScanPanel() {
     resetTally();
   }, [resetTally]);
 
-  const startBill = useCallback(() => {
-    const ok = queue.startSession({ billerName, billNo, saleMode });
-    if (!ok) {
+  const continueToModeSelect = useCallback(() => {
+    if (!billNo.trim()) {
       flashError("Bill number is required.");
       return;
     }
-    bumpStockOutActivity();
     setBillPromptOpen(false);
-    const biller = billerName.trim();
-    setNotice({
-      type: "info",
-      message: biller
-        ? `Bill ${billNo.trim()} · ${biller}. Scans upload while you continue.`
-        : `Bill ${billNo.trim()}. Scans upload while you continue.`,
-    });
-    focusScanner();
-  }, [queue, billerName, billNo, saleMode, flashError, focusScanner, bumpStockOutActivity]);
+    setModePromptOpen(true);
+  }, [billNo, flashError]);
+
+  const startBillWithMode = useCallback(
+    (selectedMode: StockOutSaleMode) => {
+      const ok = queue.startSession({
+        billerName,
+        billNo,
+        saleMode: selectedMode,
+      });
+      if (!ok) {
+        setModePromptOpen(false);
+        setBillPromptOpen(true);
+        flashError("Bill number is required.");
+        return;
+      }
+      setSaleMode(selectedMode);
+      bumpStockOutActivity();
+      setModePromptOpen(false);
+      setBillPromptOpen(false);
+      const biller = billerName.trim();
+      const modeLabel = selectedMode === "retail" ? "Retail" : "Wholesale";
+      setNotice({
+        type: "info",
+        message: biller
+          ? `Bill ${billNo.trim()} · ${biller} (${modeLabel}). Scans upload while you continue.`
+          : `Bill ${billNo.trim()} (${modeLabel}). Scans upload while you continue.`,
+      });
+      focusScanner();
+    },
+    [queue, billerName, billNo, flashError, focusScanner, bumpStockOutActivity]
+  );
 
   const finishBill = useCallback(() => {
     queue.closeActive();
@@ -365,6 +391,7 @@ export function StockOutScanPanel() {
     setFinalBill(false);
     setBillerName("");
     setBillNo("");
+    setModePromptOpen(false);
     setBillPromptOpen(true);
     setLastMessage(null);
     setNotice(null);
@@ -396,6 +423,7 @@ export function StockOutScanPanel() {
         });
       }
       queue.closeActive();
+      playBillConfirm();
       setFinalBill(true);
       setBillOpen(true);
       setNotice({ type: "success", message: result.message });
@@ -508,7 +536,13 @@ export function StockOutScanPanel() {
   ]);
 
   const scannerEnabled =
-    ready && !retailUnit && !retailLoading && !billOpen && !confirmLoading && !cancelLoading;
+    ready &&
+    !modePromptOpen &&
+    !retailUnit &&
+    !retailLoading &&
+    !billOpen &&
+    !confirmLoading &&
+    !cancelLoading;
   const failed = items.filter((item) => item.status === "failed");
   const lines = clubStockOutByCode(items);
   const totalBags = lines.reduce((sum, line) => sum + line.bags, 0);
@@ -530,17 +564,25 @@ export function StockOutScanPanel() {
   return (
     <div className="space-y-4">
       {queue.hydrated && ready ? (
-        <div className="rounded-2xl border border-surface-border bg-surface-raised px-4 py-3 text-sm">
-          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Current bill</p>
-          <p className="mt-1 font-medium text-zinc-100">
-            {session?.billNo}
-            {session?.billerName ? ` · ${session.billerName}` : ""}
-          </p>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            One bill. Switch wholesale or retail while scanning; both stay on this bill.
-          </p>
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-surface-border bg-surface-raised px-4 py-3 text-sm">
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">Current bill</p>
+            <p className="mt-1 truncate font-medium text-zinc-100">
+              {session?.billNo}
+              {session?.billerName ? ` · ${session.billerName}` : ""}
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold uppercase tracking-wider ${
+              saleMode === "retail"
+                ? "bg-retail/15 text-retail ring-1 ring-retail/40"
+                : "bg-wholesale/15 text-wholesale ring-1 ring-wholesale/40"
+            }`}
+          >
+            {saleMode === "retail" ? "Retail" : "Wholesale"}
+          </span>
         </div>
-      ) : queue.hydrated && !billPromptOpen && !billOpen ? (
+      ) : queue.hydrated && !billPromptOpen && !modePromptOpen && !billOpen ? (
         <button
           type="button"
           onClick={() => setBillPromptOpen(true)}
@@ -549,17 +591,6 @@ export function StockOutScanPanel() {
           Enter bill number to start scanning
         </button>
       ) : null}
-
-      {ready && (
-        <StockOutModeSwitch
-          mode={saleMode}
-          onChange={(mode) => {
-            bumpStockOutActivity();
-            setSaleMode(mode);
-            queue.setScanMode(mode);
-          }}
-        />
-      )}
 
       {offline && (
         <AlertBanner
@@ -687,7 +718,7 @@ export function StockOutScanPanel() {
       </p>
 
       <Modal
-        open={queue.hydrated && !ready && billPromptOpen}
+        open={queue.hydrated && !ready && billPromptOpen && !modePromptOpen}
         onClose={() => setBillPromptOpen(false)}
         title="STOCKOUT"
         titleClassName="text-2xl font-bold uppercase tracking-wide text-zinc-100 sm:text-3xl"
@@ -702,8 +733,57 @@ export function StockOutScanPanel() {
           onPadTarget={setPadTarget}
           onBiller={setBillerName}
           onBillNo={setBillNo}
-          onStart={startBill}
+          onStart={continueToModeSelect}
         />
+      </Modal>
+
+      <Modal
+        open={queue.hydrated && !ready && modePromptOpen}
+        onClose={() => {}}
+        title="Select Stock Out Mode"
+        description={`Bill ${billNo.trim()}${billerName.trim() ? ` · ${billerName.trim()}` : ""}. Choose how you are scanning this bill.`}
+        size="md"
+        preserveNav
+        dismissible={false}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => startBillWithMode("wholesale")}
+              className="rounded-2xl border border-wholesale/40 bg-wholesale/10 px-4 py-5 text-left transition hover:bg-wholesale/20"
+            >
+              <p className="text-base font-bold uppercase tracking-wide text-wholesale">
+                Wholesale
+              </p>
+              <p className="mt-1 text-xs text-zinc-300">
+                Full bale · scan &amp; go
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => startBillWithMode("retail")}
+              className="rounded-2xl border border-retail/40 bg-retail/10 px-4 py-5 text-left transition hover:bg-retail/20"
+            >
+              <p className="text-base font-bold uppercase tracking-wide text-retail">
+                Retail
+              </p>
+              <p className="mt-1 text-xs text-zinc-300">
+                Scan · enter bags to cut
+              </p>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setModePromptOpen(false);
+              setBillPromptOpen(true);
+            }}
+            className="w-full rounded-xl border border-surface-border px-4 py-2.5 text-xs font-medium text-zinc-400 transition hover:bg-white/5 hover:text-zinc-200"
+          >
+            ← Back to Bill No
+          </button>
+        </div>
       </Modal>
 
       <RetailCutDialog
@@ -843,7 +923,7 @@ function BillStartForm({
         className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-medium text-white transition hover:bg-accent-muted disabled:opacity-50"
       >
         <Check className="h-4 w-4" />
-        Start scanning
+        Continue
       </button>
     </div>
   );

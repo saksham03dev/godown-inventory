@@ -33,7 +33,7 @@ export function InventorySummary({ items, scopeLabel }: InventorySummaryProps) {
           Product Names
         </p>
         <p className="mt-2 text-4xl font-bold text-accent">{groups.length}</p>
-        <p className="mt-1 text-xs text-zinc-500">grouped by name</p>
+        <p className="mt-1 text-xs text-zinc-500">grouped lines</p>
       </div>
       <div className="rounded-2xl border border-surface-border bg-surface-raised p-5">
         <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">

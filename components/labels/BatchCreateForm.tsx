@@ -66,6 +66,8 @@ export function BatchCreateForm({
         onChange={setProductId}
         placeholder="Select product…"
         disabled={loading}
+        searchable
+        searchPlaceholder="Search product name or code…"
       />
 
       <div className="grid gap-4 sm:grid-cols-2">
